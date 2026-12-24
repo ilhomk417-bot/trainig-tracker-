@@ -155,6 +155,17 @@ async function getAuthenticatedUser(req) {
   };
 }
 
+let initPromise = null;
+function ensureDbInitialized() {
+  if (!initPromise) {
+    initPromise = initDb().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  return initPromise;
+}
+
 function setSessionCookie(res, token) {
   const maxAge = Math.floor(SESSION_TTL_MS / 1000);
   res.setHeader(
@@ -371,9 +382,10 @@ function readRequestBody(req) {
 }
 
 /* ==========================================================================
-   5. HTTP-сервер
+   5. HTTP-сервер и экспорт для Vercel Serverless
    ========================================================================== */
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
+  await ensureDbInitialized();
   const urlPath = (req.url || '/').split('?')[0];
 
   // API: проверка состояния
@@ -571,20 +583,34 @@ const server = http.createServer(async (req, res) => {
 
   res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify({ error: 'Маршрут не найден' }));
-});
+}
 
-initDb()
-  .then(() => {
-    server.listen(PORT, HOST, () => {
-      console.log(`Workout Tracker server running at http://${HOST}:${PORT}`);
-      console.log(
-        isTurso
-          ? `Connected to Turso: ${TURSO_URL}`
-          : `Connected to local SQLite: ${path.join(__dirname, 'workouts.db')}`
-      );
+module.exports = handleRequest;
+
+if (require.main === module) {
+  const server = http.createServer((req, res) => {
+    handleRequest(req, res).catch((err) => {
+      console.error('Unhandled request error:', err);
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      }
+      res.end(JSON.stringify({ error: 'Внутренняя ошибка сервера' }));
     });
-  })
-  .catch((err) => {
-    console.error('Database initialization failed:', err);
-    process.exit(1);
   });
+
+  ensureDbInitialized()
+    .then(() => {
+      server.listen(PORT, HOST, () => {
+        console.log(`Workout Tracker server running at http://${HOST}:${PORT}`);
+        console.log(
+          isTurso
+            ? `Connected to Turso: ${TURSO_URL}`
+            : `Connected to local SQLite: ${path.join(__dirname, 'workouts.db')}`
+        );
+      });
+    })
+    .catch((err) => {
+      console.error('Database initialization failed:', err);
+      process.exit(1);
+    });
+}
