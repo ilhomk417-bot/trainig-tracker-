@@ -2,15 +2,18 @@
   'use strict';
 
   /* ========================================================================
-     1. Хранилище (Storage)
+     1. Хранилище (Storage: Backend API + SQLite, с фоллбеком на localStorage)
      ======================================================================== */
   const STORAGE_KEY = 'workout-tracker-v1';
 
+  let useBackendApi = false;
+  let currentUser = null;
+  let cachedWorkouts = [];
+
   /**
-   * Загружает состояние из localStorage.
-   * При отсутствии данных или ошибке парсинга возвращает пустую структуру.
+   * Загружает состояние из localStorage (используется в офлайн/статическом режиме).
    */
-  function loadState() {
+  function loadLocalState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) {
@@ -29,7 +32,7 @@
   /**
    * Сохраняет состояние в localStorage с обработкой переполнения квоты.
    */
-  function saveState(state) {
+  function saveLocalState(state) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       return true;
@@ -37,6 +40,111 @@
       alert('Ошибка: недостаточно места в хранилище браузера');
       return false;
     }
+  }
+
+  /**
+   * Определяет, запущен ли проект на Node.js сервере с API.
+   */
+  async function detectBackend() {
+    if (window.location.protocol === 'file:') {
+      useBackendApi = false;
+      return false;
+    }
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      if (!res.ok) {
+        useBackendApi = false;
+        return false;
+      }
+      const data = await res.json();
+      useBackendApi = Boolean(data && data.ok);
+      return useBackendApi;
+    } catch {
+      useBackendApi = false;
+      return false;
+    }
+  }
+
+  /**
+   * Загружает список тренировок из SQLite через API или из localStorage.
+   */
+  async function fetchWorkouts() {
+    if (useBackendApi) {
+      const res = await fetch('/api/workouts', { cache: 'no-store' });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return [];
+      }
+      if (!res.ok) {
+        throw new Error('Не удалось загрузить тренировки с сервера');
+      }
+      const data = await res.json();
+      cachedWorkouts = Array.isArray(data.workouts) ? data.workouts : [];
+      return cachedWorkouts;
+    }
+
+    cachedWorkouts = loadLocalState().workouts;
+    return cachedWorkouts;
+  }
+
+  /**
+   * Создаёт тренировку в SQLite через API или в localStorage.
+   */
+  async function createWorkoutRecord(newWorkout) {
+    if (useBackendApi) {
+      const res = await fetch('/api/workouts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newWorkout)
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return null;
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Ошибка сохранения тренировки');
+      }
+      cachedWorkouts.unshift(data.workout);
+      return data.workout;
+    }
+
+    const state = loadLocalState();
+    state.workouts.unshift(newWorkout);
+    if (!saveLocalState(state)) {
+      return null;
+    }
+    cachedWorkouts = state.workouts;
+    return newWorkout;
+  }
+
+  /**
+   * Удаляет тренировку из SQLite через API или из localStorage.
+   */
+  async function deleteWorkoutRecord(id) {
+    if (useBackendApi) {
+      const res = await fetch(`/api/workouts/${encodeURIComponent(id)}`, {
+        method: 'DELETE'
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return false;
+      }
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Ошибка удаления тренировки');
+      }
+      cachedWorkouts = cachedWorkouts.filter((w) => w.id !== id);
+      return true;
+    }
+
+    const state = loadLocalState();
+    state.workouts = state.workouts.filter((w) => w.id !== id);
+    if (!saveLocalState(state)) {
+      return false;
+    }
+    cachedWorkouts = state.workouts;
+    return true;
   }
 
   /* ========================================================================
@@ -118,13 +226,12 @@
    * Обновляет список подсказок <datalist id="exercise-suggestions">
    * на основе всех сохранённых тренировок.
    */
-  function updateExerciseSuggestions() {
+  function updateExerciseSuggestions(workouts = cachedWorkouts) {
     const datalist = document.getElementById('exercise-suggestions');
     if (!datalist) return;
-    const state = loadState();
     const names = new Set();
 
-    state.workouts.forEach((workout) => {
+    workouts.forEach((workout) => {
       if (!Array.isArray(workout.exercises)) return;
       workout.exercises.forEach((ex) => {
         const trimmed = (ex.name || '').trim();
@@ -144,7 +251,7 @@
   const tabButtons = document.querySelectorAll('.tab-btn');
   const tabSections = document.querySelectorAll('.tab-section');
 
-  function switchTab(targetId) {
+  async function switchTab(targetId) {
     tabButtons.forEach((btn) => {
       const isActive = btn.dataset.tab === targetId;
       btn.classList.toggle('active', isActive);
@@ -156,8 +263,10 @@
     });
 
     if (targetId === 'tab-history') {
+      await fetchWorkouts();
       renderHistory();
     } else if (targetId === 'tab-progress') {
+      await fetchWorkouts();
       renderProgressTab();
     }
   }
@@ -293,7 +402,7 @@
     exercisesContainer.appendChild(createExerciseBlock());
   });
 
-  workoutForm.addEventListener('submit', (e) => {
+  workoutForm.addEventListener('submit', async (e) => {
     e.preventDefault();
 
     const name = workoutNameInput.value.trim();
@@ -344,13 +453,15 @@
       exercises
     };
 
-    const state = loadState();
-    state.workouts.unshift(newWorkout);
-
-    if (saveState(state)) {
-      updateExerciseSuggestions();
-      resetWorkoutForm();
-      showToast('Тренировка сохранена!');
+    try {
+      const saved = await createWorkoutRecord(newWorkout);
+      if (saved) {
+        updateExerciseSuggestions();
+        resetWorkoutForm();
+        showToast('Тренировка сохранена!');
+      }
+    } catch (err) {
+      alert(err.message || 'Ошибка при сохранении тренировки');
     }
   });
 
@@ -370,9 +481,8 @@
   }
 
   function renderHistory() {
-    const state = loadState();
     const query = historySearchInput.value.trim().toLowerCase();
-    const sorted = getSortedWorkouts(state.workouts);
+    const sorted = getSortedWorkouts(cachedWorkouts);
 
     const filtered = query
       ? sorted.filter((w) => {
@@ -384,7 +494,7 @@
         })
       : sorted;
 
-    if (state.workouts.length === 0) {
+    if (cachedWorkouts.length === 0) {
       historyListEl.innerHTML = `
         <div class="empty-state">
           <span class="empty-state-icon" aria-hidden="true">📋</span>
@@ -456,15 +566,18 @@
       `;
 
       const deleteBtn = card.querySelector('.delete-workout-btn');
-      deleteBtn.addEventListener('click', (e) => {
+      deleteBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         if (confirm(`Удалить тренировку «${workout.name}»?`)) {
-          const currentState = loadState();
-          currentState.workouts = currentState.workouts.filter((w) => w.id !== workout.id);
-          if (saveState(currentState)) {
-            updateExerciseSuggestions();
-            renderHistory();
-            showToast('Тренировка удалена');
+          try {
+            const ok = await deleteWorkoutRecord(workout.id);
+            if (ok) {
+              updateExerciseSuggestions();
+              renderHistory();
+              showToast('Тренировка удалена');
+            }
+          } catch (err) {
+            alert(err.message || 'Ошибка при удалении тренировки');
           }
         }
       });
@@ -487,11 +600,10 @@
   const progressStatsEl = document.getElementById('progress-stats');
 
   function renderProgressTab() {
-    const state = loadState();
     const prevValue = progressSelect.value;
     const namesSet = new Set();
 
-    state.workouts.forEach((w) => {
+    cachedWorkouts.forEach((w) => {
       (w.exercises || []).forEach((ex) => {
         const trimmed = (ex.name || '').trim();
         if (trimmed) namesSet.add(trimmed);
@@ -519,11 +631,10 @@
 
   function getExerciseProgressPoints(exerciseName) {
     if (!exerciseName) return [];
-    const state = loadState();
     const target = exerciseName.toLowerCase();
 
     // Сортируем от старых к новым для хронологического графика
-    const chronological = [...state.workouts].sort((a, b) => {
+    const chronological = [...cachedWorkouts].sort((a, b) => {
       if (a.date !== b.date) {
         return a.date.localeCompare(b.date);
       }
@@ -744,11 +855,161 @@
   });
 
   /* ========================================================================
-     7. Инициализация приложения
+     7. Авторизация и инициализация приложения
      ======================================================================== */
-  function init() {
-    updateExerciseSuggestions();
+  const authSection = document.getElementById('auth-section');
+  const appTabs = document.getElementById('app-tabs');
+  const userBar = document.getElementById('user-bar');
+  const currentUsernameEl = document.getElementById('current-username');
+  const logoutBtn = document.getElementById('logout-btn');
+  const authForm = document.getElementById('auth-form');
+  const authTitle = document.getElementById('auth-title');
+  const authSubmitBtn = document.getElementById('auth-submit-btn');
+  const authUsernameInput = document.getElementById('auth-username');
+  const authPasswordInput = document.getElementById('auth-password');
+  const authErrorEl = document.getElementById('auth-error');
+  const authTabButtons = document.querySelectorAll('.auth-tab-btn');
+
+  let authMode = 'login';
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    authTabButtons.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.authMode === mode);
+    });
+    if (mode === 'login') {
+      authTitle.textContent = 'Вход в аккаунт';
+      authSubmitBtn.textContent = 'Войти';
+      authPasswordInput.setAttribute('autocomplete', 'current-password');
+    } else {
+      authTitle.textContent = 'Регистрация';
+      authSubmitBtn.textContent = 'Зарегистрироваться';
+      authPasswordInput.setAttribute('autocomplete', 'new-password');
+    }
+    hideAuthError();
+  }
+
+  function showAuthError(msg) {
+    authErrorEl.textContent = msg;
+    authErrorEl.classList.remove('hidden');
+  }
+
+  function hideAuthError() {
+    authErrorEl.textContent = '';
+    authErrorEl.classList.add('hidden');
+  }
+
+  function showAuthScreen() {
+    authSection.classList.remove('hidden');
+    appTabs.classList.add('hidden');
+    userBar.classList.add('hidden');
+    tabSections.forEach((sec) => sec.classList.add('hidden'));
+  }
+
+  function showAppScreen() {
+    authSection.classList.add('hidden');
+    appTabs.classList.remove('hidden');
+    tabSections.forEach((sec) => sec.classList.remove('hidden'));
+    if (useBackendApi && currentUser) {
+      currentUsernameEl.textContent = currentUser.username;
+      userBar.classList.remove('hidden');
+    } else {
+      userBar.classList.add('hidden');
+    }
+  }
+
+  function handleUnauthorized() {
+    currentUser = null;
+    cachedWorkouts = [];
+    showAuthScreen();
+  }
+
+  authTabButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setAuthMode(btn.dataset.authMode);
+    });
+  });
+
+  authForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    hideAuthError();
+
+    const username = authUsernameInput.value.trim();
+    const password = authPasswordInput.value;
+
+    if (!username || !password) {
+      showAuthError('Введите имя пользователя и пароль');
+      return;
+    }
+
+    const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAuthError(data.error || 'Ошибка авторизации');
+        return;
+      }
+
+      currentUser = data.user;
+      authPasswordInput.value = '';
+      showAppScreen();
+      await fetchWorkouts();
+      updateExerciseSuggestions();
+      resetWorkoutForm();
+      await switchTab('tab-new');
+      showToast(authMode === 'login' ? `Добро пожаловать, ${currentUser.username}!` : 'Аккаунт создан!');
+    } catch {
+      showAuthError('Не удалось связаться с сервером');
+    }
+  });
+
+  logoutBtn.addEventListener('click', async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // ignore network error on logout
+    }
+    currentUser = null;
+    cachedWorkouts = [];
+    historySearchInput.value = '';
+    progressSelect.value = '';
+    showAuthScreen();
+    showToast('Вы вышли из аккаунта');
+  });
+
+  async function fetchCurrentUser() {
+    try {
+      const res = await fetch('/api/auth/me', { cache: 'no-store' });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.user || null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function init() {
     resetWorkoutForm();
+    await detectBackend();
+
+    if (useBackendApi) {
+      currentUser = await fetchCurrentUser();
+      if (!currentUser) {
+        showAuthScreen();
+        return;
+      }
+      showAppScreen();
+    } else {
+      showAppScreen();
+    }
+
+    await fetchWorkouts();
+    updateExerciseSuggestions();
   }
 
   init();

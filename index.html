@@ -13,20 +13,63 @@
         <span class="brand-icon" aria-hidden="true">🏋️</span>
         <h1>Трекер тренировок</h1>
       </div>
-      <nav class="tabs" role="tablist" aria-label="Разделы приложения">
-        <button type="button" class="tab-btn active" data-tab="tab-new" role="tab" aria-selected="true" aria-controls="tab-new">
-          Новая
-        </button>
-        <button type="button" class="tab-btn" data-tab="tab-history" role="tab" aria-selected="false" aria-controls="tab-history">
-          История
-        </button>
-        <button type="button" class="tab-btn" data-tab="tab-progress" role="tab" aria-selected="false" aria-controls="tab-progress">
-          Прогресс
-        </button>
-      </nav>
+      <div class="header-controls">
+        <nav id="app-tabs" class="tabs" role="tablist" aria-label="Разделы приложения">
+          <button type="button" class="tab-btn active" data-tab="tab-new" role="tab" aria-selected="true" aria-controls="tab-new">
+            Новая
+          </button>
+          <button type="button" class="tab-btn" data-tab="tab-history" role="tab" aria-selected="false" aria-controls="tab-history">
+            История
+          </button>
+          <button type="button" class="tab-btn" data-tab="tab-progress" role="tab" aria-selected="false" aria-controls="tab-progress">
+            Прогресс
+          </button>
+        </nav>
+        <div id="user-bar" class="user-bar hidden">
+          <span class="user-badge">👤 <span id="current-username"></span></span>
+          <button type="button" id="logout-btn" class="btn btn-secondary btn-sm">Выйти</button>
+        </div>
+      </div>
     </header>
 
     <main class="app-main">
+      <!-- Экран входа и регистрации -->
+      <section id="auth-section" class="auth-section hidden" aria-label="Авторизация">
+        <div class="auth-card">
+          <div class="auth-tabs" role="tablist">
+            <button type="button" class="auth-tab-btn active" data-auth-mode="login">Вход</button>
+            <button type="button" class="auth-tab-btn" data-auth-mode="register">Регистрация</button>
+          </div>
+          <h2 id="auth-title" class="auth-title">Вход в аккаунт</h2>
+          <form id="auth-form" novalidate>
+            <div class="form-group">
+              <label for="auth-username">Имя пользователя</label>
+              <input
+                type="text"
+                id="auth-username"
+                placeholder="Минимум 3 символа"
+                required
+                autocomplete="username"
+              >
+            </div>
+            <div class="form-group">
+              <label for="auth-password">Пароль</label>
+              <input
+                type="password"
+                id="auth-password"
+                placeholder="Минимум 4 символа"
+                required
+                autocomplete="current-password"
+              >
+            </div>
+            <div id="auth-error" class="auth-error hidden" role="alert"></div>
+            <button type="submit" id="auth-submit-btn" class="btn btn-primary auth-submit-btn">
+              Войти
+            </button>
+          </form>
+        </div>
+      </section>
+
       <!-- Вкладка: Новая тренировка -->
       <section id="tab-new" class="tab-section active" role="tabpanel">
         <form id="workout-form" novalidate>
