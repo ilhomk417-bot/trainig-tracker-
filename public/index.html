@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Трекер тренировок — Workout Tracker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-container">
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">🏋️</span>
+        <h1>Трекер тренировок</h1>
+      </div>
+      <div class="header-controls">
+        <nav id="app-tabs" class="tabs" role="tablist" aria-label="Разделы приложения">
+          <button type="button" class="tab-btn active" data-tab="tab-new" role="tab" aria-selected="true" aria-controls="tab-new">
+            Новая
+          </button>
+          <button type="button" class="tab-btn" data-tab="tab-history" role="tab" aria-selected="false" aria-controls="tab-history">
+            История
+          </button>
+          <button type="button" class="tab-btn" data-tab="tab-progress" role="tab" aria-selected="false" aria-controls="tab-progress">
+            Прогресс
+          </button>
+        </nav>
+        <div id="user-bar" class="user-bar hidden">
+          <span class="user-badge">👤 <span id="current-username"></span></span>
+          <button type="button" id="logout-btn" class="btn btn-secondary btn-sm">Выйти</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="app-main">
+      <!-- Экран входа и регистрации -->
+      <section id="auth-section" class="auth-section hidden" aria-label="Авторизация">
+        <div class="auth-card">
+          <div class="auth-tabs" role="tablist">
+            <button type="button" class="auth-tab-btn active" data-auth-mode="login">Вход</button>
+            <button type="button" class="auth-tab-btn" data-auth-mode="register">Регистрация</button>
+          </div>
+          <h2 id="auth-title" class="auth-title">Вход в аккаунт</h2>
+          <form id="auth-form" novalidate>
+            <div class="form-group">
+              <label for="auth-username">Имя пользователя</label>
+              <input
+                type="text"
+                id="auth-username"
+                placeholder="Минимум 3 символа"
+                required
+                autocomplete="username"
+              >
+            </div>
+            <div class="form-group">
+              <label for="auth-password">Пароль</label>
+              <input
+                type="password"
+                id="auth-password"
+                placeholder="Минимум 4 символа"
+                required
+                autocomplete="current-password"
+              >
+            </div>
+            <div id="auth-error" class="auth-error hidden" role="alert"></div>
+            <button type="submit" id="auth-submit-btn" class="btn btn-primary auth-submit-btn">
+              Войти
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Вкладка: Новая тренировка -->
+      <section id="tab-new" class="tab-section active" role="tabpanel">
+        <form id="workout-form" novalidate>
+          <div class="form-header-grid">
+            <div class="form-group">
+              <label for="workout-name">Название тренировки</label>
+              <input
+                type="text"
+                id="workout-name"
+                name="workout-name"
+                placeholder="Например: Грудь + Трицепс"
+                required
+                autocomplete="off"
+              >
+            </div>
+            <div class="form-group">
+              <label for="workout-date">Дата</label>
+              <input
+                type="date"
+                id="workout-date"
+                name="workout-date"
+                required
+              >
+            </div>
+          </div>
+
+          <div id="exercises-container" class="exercises-container"></div>
+
+          <datalist id="exercise-suggestions"></datalist>
+
+          <div class="form-actions">
+            <button type="button" id="add-exercise-btn" class="btn btn-secondary">
+              + Добавить упражнение
+            </button>
+            <button type="submit" id="save-workout-btn" class="btn btn-primary">
+              Сохранить тренировку
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Вкладка: История -->
+      <section id="tab-history" class="tab-section" role="tabpanel">
+        <div class="history-toolbar">
+          <div class="search-wrapper">
+            <span class="search-icon" aria-hidden="true">🔍</span>
+            <input
+              type="search"
+              id="history-search"
+              placeholder="Поиск по тренировке или упражнению..."
+              aria-label="Поиск по истории тренировок"
+            >
+          </div>
+        </div>
+        <div id="history-list" class="history-list"></div>
+      </section>
+
+      <!-- Вкладка: Прогресс -->
+      <section id="tab-progress" class="tab-section" role="tabpanel">
+        <div class="progress-controls">
+          <div class="form-group">
+            <label for="progress-exercise-select">Выберите упражнение</label>
+            <select id="progress-exercise-select">
+              <option value="">— Выберите упражнение —</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-wrapper">
+            <canvas id="progress-canvas"></canvas>
+          </div>
+        </div>
+
+        <div id="progress-stats" class="stats-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Уведомление (Toast) -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

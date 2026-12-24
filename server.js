@@ -565,10 +565,10 @@ async function handleRequest(req, res) {
     return;
   }
 
-  // Статические файлы фронтенда
+  // Статические файлы фронтенда (из папки public/)
   if (req.method === 'GET' && STATIC_FILES[urlPath]) {
     const { file, type } = STATIC_FILES[urlPath];
-    const filePath = path.join(__dirname, file);
+    const filePath = path.join(__dirname, 'public', file);
     fs.readFile(filePath, (err, content) => {
       if (err) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });

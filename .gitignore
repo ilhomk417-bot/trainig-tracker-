@@ -1,5 +1,10 @@
 node_modules/
 .env
+.env.local
+.vercel/
 workouts.db
 workouts.db-wal
 workouts.db-shm
+
+.vercel
+.env*
